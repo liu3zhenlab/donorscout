@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+
+[project]
+name = "donorscout"
+version = "0.1.0"
+description = "Identification of CRISPR donor DNA insertion sites from sequencing data"
+authors = [
+    {name = "DonorScout Development Team"}
+]
+requires-python = ">=3.10"
+
+dependencies = [
+    "biopython>=1.85",
+    "pandas>=2.0",
+    "numpy>=1.26",
+    "matplotlib>=3.8",
+    "openpyxl>=3.1"
+]
+
+
+[project.scripts]
+donorscout = "donorscout.cli:main"
+
+
+[tool.setuptools.packages.find]
+where = ["src"]

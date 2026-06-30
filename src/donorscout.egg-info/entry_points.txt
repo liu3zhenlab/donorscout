@@ -1,0 +1,2 @@
+[console_scripts]
+donorscout = donorscout.cli:main
