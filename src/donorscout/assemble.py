@@ -12,7 +12,6 @@ def add_arguments(p):
     p.add_argument("--out", required=True, metavar="FASTA", help="contigs")
     p.add_argument("--threads", type=int, default=16)
     p.add_argument("--memory", type=int, default=128, help="memory available, in GB (128)")
-    p.add_argument("--spades-bin", default="", help="folder holding spades.py, if it is not on PATH")
 
 
 def main(a):
@@ -27,8 +26,7 @@ def main(a):
     # instead of being killed by the scheduler
     memory = max(1, int(a.memory * 0.95))
     try:
-        run(["spades.py", "-t", a.threads, "-m", memory, "-1", a.r1, "-2", a.r2, "--isolate", "-o", work],
-            bin_dir=a.spades_bin)
+        run(["spades.py", "-t", a.threads, "-m", memory, "-1", a.r1, "-2", a.r2, "--isolate", "-o", work])
         contigs = work / "contigs.fasta"
         if not contigs.is_file() or not contigs.stat().st_size:
             raise DonorscoutError("SPAdes made no contigs")

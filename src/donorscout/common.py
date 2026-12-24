@@ -1,6 +1,7 @@
 """Helpers shared by the modules: running programs, BLAST hits, FASTA and tables."""
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -12,25 +13,29 @@ class DonorscoutError(Exception):
     """A problem to show to the user without a traceback."""
 
 
-def env_with(bin_dir):
-    """The environment, with bin_dir (if any) at the front of PATH."""
+def program_env():
+    """The environment for external programs.
+
+    Programs installed beside this Python (the donorscout conda environment) come first on
+    PATH, so they are found without activating it.
+    """
     env = dict(os.environ)
-    if bin_dir:
-        env["PATH"] = f"{bin_dir}{os.pathsep}{env.get('PATH', '')}"
+    env["PATH"] = os.pathsep.join([os.path.dirname(sys.executable), env.get("PATH", "")])
+    env.pop("PERL5LIB", None)       # may hold modules built for another perl
     return env
 
 
-def run(cmd, bin_dir="", capture=False, cwd=None):
+def run(cmd, capture=False, cwd=None):
     """Run a program, logging the command. Returns its output if capture is set."""
     cmd = [str(c) for c in cmd]
     print("+ " + shlex.join(cmd), file=sys.stderr, flush=True)
-    try:
-        r = subprocess.run(cmd, env=env_with(bin_dir), cwd=cwd, text=True,
-                           stdout=subprocess.PIPE if capture else None)
-    except FileNotFoundError:
+    env = program_env()
+    path = shutil.which(cmd[0], path=env["PATH"])
+    if not path:
         raise DonorscoutError(f"{cmd[0]} not found; `donorscout check` lists the programs needed")
+    r = subprocess.run([path, *cmd[1:]], env=env, cwd=cwd, text=True, stdout=subprocess.PIPE if capture else None)
     if r.returncode:
-        raise DonorscoutError(f"{os.path.basename(cmd[0])} failed with exit code {r.returncode}")
+        raise DonorscoutError(f"{cmd[0]} failed with exit code {r.returncode}")
     return r.stdout
 
 

@@ -5,6 +5,8 @@ from pathlib import Path
 
 from donorscout.common import DonorscoutError, read_fasta, read_tsv, run, write_fasta
 
+HOMOSTACK = Path(__file__).resolve().parent / "homotools" / "homostack"     # a copy, see homotools/SOURCE
+
 
 def add_arguments(p):
     p.add_argument("--sample", required=True)
@@ -15,8 +17,6 @@ def add_arguments(p):
     p.add_argument("--reference", required=True)
     p.add_argument("--donor", required=True)
     p.add_argument("--outdir", required=True)
-    p.add_argument("--homotools-dir", required=True, help="Homotools folder, holding homostack")
-    p.add_argument("--plot-bin", default="", help="folder holding MUMmer 4 and R, if they are not on PATH")
     p.add_argument("--identity", type=int, default=90)
     p.add_argument("--match", type=int, default=50)
     p.add_argument("--zoom-flank", type=int, default=2000,
@@ -24,9 +24,6 @@ def add_arguments(p):
 
 
 def main(a):
-    homostack = Path(a.homotools_dir).resolve() / "homostack"
-    if not homostack.is_file():
-        raise DonorscoutError(f"homostack not found at {homostack}")
     ref, contigs = read_fasta(a.reference), read_fasta(a.contigs)
     donor, = read_fasta(a.donor).items()
     rows, guides = read_tsv(a.summary), read_tsv(a.guides)
@@ -40,7 +37,7 @@ def main(a):
             (out / f"{a.sample}.{t['target']}.no_contigs.txt").write_text(msg + "\n")
             continue
         for zoom in dict.fromkeys((0, a.zoom_flank)):
-            draw(a, homostack, t, here, guides, ref, contigs, donor, out, zoom)
+            draw(a, t, here, guides, ref, contigs, donor, out, zoom)
 
 
 def window(rows, length, zoom):
@@ -51,7 +48,7 @@ def window(rows, length, zoom):
             min(length, max(int(r["contig_end"]) for r in rows) + zoom))
 
 
-def draw(a, homostack, t, here, guides, ref, contigs, donor, out, zoom):
+def draw(a, t, here, guides, ref, contigs, donor, out, zoom):
     start, end = int(t["start"]), int(t["end"])     # 1-based, inclusive
     name = t["target"] + (".zoom" if zoom else "")
     work = out / name
@@ -64,7 +61,7 @@ def draw(a, homostack, t, here, guides, ref, contigs, donor, out, zoom):
             if g["target"] == t["target"]:
                 print("target", int(g["start"]) - start, int(g["end"]) - start + 1, g["guide"], 0.2, g["strand"],
                       "orange", sep="\t", file=bed)
-    cmd = ["perl", homostack]
+    cmd = ["perl", HOMOSTACK]
     for i, contig in enumerate(dict.fromkeys(r["contig"] for r in here), 1):
         seq, label = contigs[contig], "_".join(contig.split("_")[:2])
         lo, hi = window([r for r in here if r["contig"] == contig], len(seq), zoom)
@@ -75,7 +72,7 @@ def draw(a, homostack, t, here, guides, ref, contigs, donor, out, zoom):
                                     (f"chimctg_{i}.fasta", "none", label), ("donor.fasta", "none", donor[0])):
             cmd += ["--seq", fasta, "--annot", annot, "--plotname", title]
     run(cmd + ["--match", a.match, "--identity", a.identity, "--threads", 1, "--prefix", "homostack",
-               "--title", a.sample], bin_dir=a.plot_bin, cwd=work)
+               "--title", a.sample], cwd=work)
     # homostack can fail and still return 0, so check what it made
     pdf = work / "homostack" / "homostack.3.alnstack.pdf"
     n = sum(max(0, len(f.read_text().splitlines()) - 1) for f in (work / "homostack").glob("homostack.2.nucmer.*.txt"))

@@ -5,12 +5,6 @@ donor: @DONOR@          # exactly one sequence
 grna: @GRNA@            # one record per guide, without the PAM
 samples: samples.tsv    # columns: sample, fq1, fq2
 
-tools:
-  # Folders put at the front of PATH for one step only. Leave "" to use PATH as it is.
-  spades_bin: @SPADES_BIN@       # has spades.py
-  plot_bin: @PLOT_BIN@           # has MUMmer 4 (nucmer, show-coords) and R, for homostack
-  homotools_dir: @HOMOTOOLS@     # clone of github.com/liu3zhenlab/homotools
-
 trim:                 # step 1, fastp
   threads: @TRIM_THREADS@
   mem_mb: 8000

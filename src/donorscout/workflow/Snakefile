@@ -12,7 +12,6 @@ from donorscout.common import read_fasta
 
 DS = f"{shlex.quote(sys.executable)} -m donorscout"
 REF, DONOR, GRNA = config["reference"], config["donor"], config["grna"]
-TOOLS = config["tools"]
 DB_EXT = ["ndb", "nhr", "nin", "njs", "not", "nsq", "ntf", "nto"]
 
 
@@ -148,14 +147,13 @@ rule assemble:
         "logs/assemble.{sample}.log",
     params:
         code=code("assemble"),
-        bin=TOOLS["spades_bin"],
     threads: config["assemble"]["threads"]
     resources:
         mem_mb=res("assemble", "mem_mb"),
         runtime=res("assemble", "runtime"),
     shell:
         "{DS} assemble --r1 {input.r1:q} --r2 {input.r2:q} --out {output:q} --threads {threads} "
-        "--memory $(( {resources.mem_mb} / 1024 )) --spades-bin {params.bin:q} > {log:q} 2>&1"
+        "--memory $(( {resources.mem_mb} / 1024 )) > {log:q} 2>&1"
 
 
 rule contigs:
@@ -242,14 +240,11 @@ rule plot:
         "logs/plot.{sample}.log",
     params:
         code=code("plot"),
-        homotools=TOOLS["homotools_dir"],
-        bin=TOOLS["plot_bin"],
         identity=config["plot"]["identity"],
         match=config["plot"]["match"],
         zoom=config["plot"]["zoom_flank"],
     shell:
         "{DS} plot --sample {wildcards.sample} --summary {input.summary:q} --contigs {input.contigs:q} "
         "--guides {input.guides:q} --targets {input.targets:q} --reference {input.ref:q} "
-        "--donor {input.donor:q} --outdir {output:q} --homotools-dir {params.homotools:q} "
-        "--plot-bin {params.bin:q} --identity {params.identity} --match {params.match} "
+        "--donor {input.donor:q} --outdir {output:q} --identity {params.identity} --match {params.match} "
         "--zoom-flank {params.zoom} > {log:q} 2>&1"

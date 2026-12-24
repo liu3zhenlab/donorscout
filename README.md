@@ -15,30 +15,19 @@ Finds CRISPR donor-DNA insertions from Illumina paired-end reads.
 
 ## Install
 
-With conda, which also installs the other programs except Homotools:
-
 ```bash
-conda env create --solver libmamba -f environment.yml    # the classic solver is very slow
-git clone https://github.com/liu3zhenlab/homotools.git
+git clone https://github.com/liu3zhenlab/donorscout.git
+cd donorscout
+conda env create --solver libmamba -f environment.yml
+conda activate donorscout
+donorscout check
 ```
 
-Or with pip, which installs only donorscout and Snakemake (Python 3.11 or later):
+This installs everything: donorscout, Snakemake, fastp, SPAdes, BLAST, MUMmer 4 and R. `donorscout check` shows
+the programs it uses. If you already have an environment named `donorscout`, add `-n OTHER_NAME`.
 
-```bash
-python3.11 -m venv .venv
-.venv/bin/pip install .          # or the wheel in dist/; use -e . to work on the code
-```
-
-The other programs must then be on `PATH`, or in a folder given with an option:
-
-| Program | Tested version | Option |
-|---|---|---|
-| fastp, blastn, makeblastdb | 1.3.6, 2.15.0, 2.15.0 | - |
-| SPAdes | 3.15.5 | `--spades-bin` |
-| MUMmer 4 and R | 4.0.0rc1, 4.2.3 | `--plot-bin` (homostack does not work with MUMmer 3) |
-| [Homotools](https://github.com/liu3zhenlab/homotools) | homostack 0.3.7 | `--homotools-dir` |
-
-`donorscout check` shows which programs it finds. `donorscout run` checks them before it starts.
+donorscout looks for programs in its own environment first and then on `PATH`. With `pip install .` alone
+(Python 3.11 or later), the other programs must be on `PATH`.
 
 ## Run
 
@@ -46,14 +35,14 @@ The other programs must then be on `PATH`, or in a folder given with an option:
 donorscout run run_S1 --slurm \
   --ref ref.fasta --donor donor.fasta --grna gRNA.fasta \
   --r1 S1_1.fq.gz --r2 S1_2.fq.gz --prefix S1 \
-  --threads 16 --memory 128 \
-  --homotools-dir /path/homotools --spades-bin /path/spades/bin --plot-bin /path/homotools_env/bin \
-  --partition NAME --account NAME
+  --threads 16 --memory 128
 ```
 
 - Add `--dry-run` to see the steps first. Without `--slurm` it runs on this machine (`--cores N`).
 - The first run writes `config.yaml`, `samples.tsv` and `slurm/config.yaml` to the run folder. All
   thresholds are in `config.yaml`. Add rows to `samples.tsv` for more samples.
+- `--partition` and `--account` are optional; without them, your SLURM defaults are used. Naming several
+  partitions (`--partition A,B`) can shorten the wait.
 - With `--slurm`, keep the command alive (for example in `tmux`) until it ends. It uses little CPU.
 
 **Resume:** run `donorscout run run_S1 --slurm` again. Finished steps are kept, and a changed setting
@@ -101,13 +90,14 @@ an NGG PAM. If the PAM follows the reverse complement of a guide, `pam_strand` d
 ## Test
 
 ```bash
-.venv/bin/pip install -e '.[test]'
-.venv/bin/pytest tests/test_modules.py        # module logic; seconds, no programs needed
-DONORSCOUT_HOMOTOOLS=... DONORSCOUT_SPADES_BIN=... DONORSCOUT_PLOT_BIN=... .venv/bin/pytest    # everything
+pip install -e '.[test]'
+pytest tests/test_modules.py    # module logic; seconds, no programs needed
+pytest                          # everything
 ```
 
 ## Code
 
 `src/donorscout/` has one module per step (`trim.py`, `assemble.py`, `blast.py`, `guides.py`, `insertions.py`,
 `plot.py`), helpers in `common.py`, the program check in `check.py` and the command line in `cli.py`.
-`workflow/Snakefile` only connects the steps.
+`workflow/Snakefile` only connects the steps. `homotools/` holds an unchanged copy of homostack from
+[Homotools](https://github.com/liu3zhenlab/homotools).

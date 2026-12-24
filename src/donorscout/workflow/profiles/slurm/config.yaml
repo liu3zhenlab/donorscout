@@ -5,7 +5,8 @@ restart-times: 1
 keep-going: true
 slurm-jobname-prefix: donorscout
 default-resources:
-  slurm_partition: "CHANGE_partition"
-  slurm_account: "CHANGE_account"
+  # Optional; without them, the default partition and account are used.
+  # slurm_partition: "NAME"      # or several: "NAME1,NAME2"
+  # slurm_account: "NAME"
   mem_mb: 4000
   runtime: 60

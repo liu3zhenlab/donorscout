@@ -1,8 +1,4 @@
-"""End-to-end tests on a made-up genome whose insertions are known.
-
-Set these when the tools are not on PATH:
-DONORSCOUT_SPADES_BIN, DONORSCOUT_PLOT_BIN, DONORSCOUT_HOMOTOOLS
-"""
+"""End-to-end tests on a made-up genome whose insertions are known. They need all programs."""
 import gzip
 import os
 import random
@@ -13,10 +9,10 @@ from pathlib import Path
 
 import pytest
 
-from donorscout import cli
+from donorscout import check, cli
 
-HOMOTOOLS = os.environ.get("DONORSCOUT_HOMOTOOLS")
-pytestmark = pytest.mark.skipif(not HOMOTOOLS, reason="set DONORSCOUT_HOMOTOOLS")
+MISSING = [name for name, _, _, problem in check.find_programs() if problem]
+pytestmark = pytest.mark.skipif(bool(MISSING), reason=f"needs {', '.join(MISSING)}")
 RC = str.maketrans("ACGT", "TGCA")
 
 
@@ -79,13 +75,9 @@ def data(tmp_path_factory):
 
 
 def options(data, sample):
-    o = ["--ref", data / "ref.fa", "--donor", data / "donor.fa", "--grna", data / "grna.fa",
-         "--r1", data / f"{sample}_1.fq.gz", "--r2", data / f"{sample}_2.fq.gz", "--prefix", sample,
-         "--threads", 4, "--memory", 4, "--homotools-dir", HOMOTOOLS]
-    for opt, var in (("--spades-bin", "DONORSCOUT_SPADES_BIN"), ("--plot-bin", "DONORSCOUT_PLOT_BIN")):
-        if os.environ.get(var):
-            o += [opt, os.environ[var]]
-    return o
+    return ["--ref", data / "ref.fa", "--donor", data / "donor.fa", "--grna", data / "grna.fa",
+            "--r1", data / f"{sample}_1.fq.gz", "--r2", data / f"{sample}_2.fq.gz", "--prefix", sample,
+            "--threads", 4, "--memory", 4]
 
 
 @pytest.fixture(scope="module")

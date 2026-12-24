@@ -40,20 +40,15 @@ def add_inputs(p):
     g = p.add_argument_group("settings written to a new run folder")
     g.add_argument("--threads", type=int, help="threads for the assembly (16)")
     g.add_argument("--memory", type=int, help="memory for the assembly, in GB (128)")
-    g.add_argument("--spades-bin", help="folder holding spades.py, if it is not on PATH")
-    g.add_argument("--homotools-dir", help="Homotools folder, holding homostack")
-    g.add_argument("--plot-bin", help="folder holding MUMmer 4 and R, if they are not on PATH")
-    g.add_argument("--partition", help="SLURM partition(s), comma-separated")
-    g.add_argument("--account", help="SLURM account")
+    g.add_argument("--partition", help="SLURM partition(s), comma-separated (the default partition)")
+    g.add_argument("--account", help="SLURM account (your default account)")
 
 
 def settings(a):
     """Settings given on the command line, as {(section, key): value}."""
     full = lambda x: os.path.abspath(os.path.expanduser(x))
     s = {}
-    for opt, key in (("ref", ("reference",)), ("donor", ("donor",)), ("grna", ("grna",)),
-                     ("spades_bin", ("tools", "spades_bin")), ("homotools_dir", ("tools", "homotools_dir")),
-                     ("plot_bin", ("tools", "plot_bin"))):
+    for opt, key in (("ref", ("reference",)), ("donor", ("donor",)), ("grna", ("grna",))):
         if getattr(a, opt):
             s[key] = full(getattr(a, opt))
     if a.threads:
@@ -83,18 +78,15 @@ def init(a):
     s = settings(a)
     values = {
         "REFERENCE": s[("reference",)], "DONOR": s[("donor",)], "GRNA": s[("grna",)],
-        "SPADES_BIN": s.get(("tools", "spades_bin"), ""), "PLOT_BIN": s.get(("tools", "plot_bin"), ""),
-        "HOMOTOOLS": s.get(("tools", "homotools_dir"), ""),
         "THREADS": s.get(("assemble", "threads"), 16), "MEM_MB": s.get(("assemble", "mem_mb"), 128 * 1024),
         "TRIM_THREADS": min(8, s.get(("assemble", "threads"), 16)),
     }
     text = (PKG / "template/config.yaml").read_text()
     text = re.sub(r"@([A-Z_]+)@", lambda m: json.dumps(values[m[1]]), text)
     profile = (PKG / "workflow/profiles/slurm/config.yaml").read_text()
-    if a.partition:
-        profile = profile.replace("CHANGE_partition", a.partition)
-    if a.account:
-        profile = profile.replace("CHANGE_account", a.account)
+    for opt in ("partition", "account"):
+        if getattr(a, opt):
+            profile = re.sub(rf"# slurm_{opt}: .*", lambda m: f"slurm_{opt}: {json.dumps(getattr(a, opt))}", profile)
     (out / "slurm").mkdir(parents=True)
     (out / "config.yaml").write_text(text)
     (out / "samples.tsv").write_text((PKG / "template/samples.tsv").read_text() + sample_line(a) + "\n")
@@ -117,7 +109,7 @@ def check_same(a, out):
             raise DonorscoutError(f"--prefix, --r1 and --r2 differ from {out}/samples.tsv. Edit that file to change samples.")
     profile = yaml.safe_load((out / "slurm/config.yaml").read_text())["default-resources"]
     for opt in ("partition", "account"):
-        if getattr(a, opt) and profile[f"slurm_{opt}"] != getattr(a, opt):
+        if getattr(a, opt) and profile.get(f"slurm_{opt}") != getattr(a, opt):
             raise DonorscoutError(f"--{opt} differs from {out}/slurm/config.yaml. Edit that file to change it.")
 
 
@@ -128,13 +120,11 @@ def run(a, extra):
     else:
         init(a)
     if not a.dry_run:
-        check.require(yaml.safe_load((out / "config.yaml").read_text())["tools"])
+        check.require()
     cmd = [sys.executable, "-m", "snakemake", "--snakefile", str(PKG / "workflow/Snakefile"),
            "--directory", str(out), "--configfile", str(out / "config.yaml"),
            "--rerun-incomplete", "--printshellcmds", "--show-failed-logs"]
     if a.slurm:
-        if "CHANGE_" in (out / "slurm/config.yaml").read_text():
-            raise DonorscoutError(f"set slurm_partition and slurm_account in {out}/slurm/config.yaml first")
         cmd += ["--profile", str(out / "slurm")]
     else:
         cmd += ["--cores", str(a.cores)]

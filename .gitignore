@@ -8,3 +8,4 @@ run_*/
 run_*.log
 *.fq.gz
 *.fastq.gz
+env/

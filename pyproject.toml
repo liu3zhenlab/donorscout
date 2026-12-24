@@ -1,12 +1,14 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "donorscout"
-version = "0.3.0"
+version = "0.4.0"
 description = "Find CRISPR donor-DNA insertions from Illumina paired-end reads"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE", "src/donorscout/homotools/LICENSE"]
 requires-python = ">=3.11"
 dependencies = [
     "snakemake>=9,<10",
@@ -24,7 +26,7 @@ donorscout = "donorscout.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-donorscout = ["template/*", "workflow/Snakefile", "workflow/profiles/slurm/*"]
+donorscout = ["template/*", "workflow/Snakefile", "homotools/*", "homotools/utils/*", "workflow/profiles/slurm/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

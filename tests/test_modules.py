@@ -130,3 +130,17 @@ def test_bad_fasta(tmp_path):
     f.write_text(">a\nAC\n>a\nGT\n")
     with pytest.raises(DonorscoutError):
         read_fasta(f)
+
+
+def test_slurm_settings_are_optional(tmp_path):
+    import yaml
+    from donorscout import cli
+    inputs = []
+    for name in ("ref", "donor", "grna", "r1", "r2"):
+        (tmp_path / name).write_text("x")
+        inputs += [f"--{name}", str(tmp_path / name)]
+    resources = lambda d: yaml.safe_load((tmp_path / d / "slurm/config.yaml").read_text())["default-resources"]
+    cli.main(["init", str(tmp_path / "a"), *inputs, "--prefix", "s"])
+    assert not {"slurm_partition", "slurm_account"} & set(resources("a"))
+    cli.main(["init", str(tmp_path / "b"), *inputs, "--prefix", "s", "--partition", "p,q", "--account", "me"])
+    assert (resources("b")["slurm_partition"], resources("b")["slurm_account"]) == ("p,q", "me")
