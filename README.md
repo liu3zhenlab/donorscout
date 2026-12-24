@@ -32,11 +32,14 @@ donorscout looks for programs in its own environment first and then on `PATH`. W
 ## Run
 
 ```bash
-donorscout run run_S1 --slurm \
+donorscout run my_results --slurm \
   --ref ref.fasta --donor donor.fasta --grna gRNA.fasta \
   --r1 S1_1.fq.gz --r2 S1_2.fq.gz --prefix S1 \
   --threads 16 --memory 128
 ```
+
+`my_results` is the folder donorscout creates for this run's settings and results; choose any name. `S1` is the
+sample name, used to name the files inside it.
 
 - Add `--dry-run` to see the steps first. Without `--slurm` it runs on this machine (`--cores N`).
 - The first run writes `config.yaml`, `samples.tsv` and `slurm/config.yaml` to the run folder. All
@@ -45,9 +48,9 @@ donorscout run run_S1 --slurm \
   partitions (`--partition A,B`) can shorten the wait.
 - With `--slurm`, keep the command alive (for example in `tmux`) until it ends. It uses little CPU.
 
-**Resume:** run `donorscout run run_S1 --slurm` again. Finished steps are kept, and a changed setting
+**Resume:** run `donorscout run my_results --slurm` again. Finished steps are kept, and a changed setting
 re-runs only the steps that use it. So does a change in the code of a step (except in `common.py`). If it says the folder is locked, check that no other donorscout is
-still running there, then use `donorscout run run_S1 --unlock`.
+still running there, then use `donorscout run my_results --unlock`.
 
 ## Outputs
 
