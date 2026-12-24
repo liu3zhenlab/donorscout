@@ -1,0 +1,113 @@
+# donorscout
+
+Finds CRISPR donor-DNA insertions from Illumina paired-end reads.
+
+| Step | Command | What it does |
+|---|---|---|
+| 1 | `trim` | Trims reads with fastp |
+| 2 | `assemble` | Assembles them with SPAdes (`--isolate`) |
+| 3 | `db`, `shared`, `contigs` | BLASTs contigs to the donor, then donor contigs to the reference |
+| 4 | `guides` | Finds the guide RNA sites and the target region |
+| 5 | `insertions`, `plot` | Places the insertions, calls each target, and draws homostack plots |
+
+`donorscout run` does all of this and resumes where it stopped. Each step can also be used alone; see
+`donorscout STEP --help`.
+
+## Install
+
+With conda, which also installs the other programs except Homotools:
+
+```bash
+conda env create --solver libmamba -f environment.yml    # the classic solver is very slow
+git clone https://github.com/liu3zhenlab/homotools.git
+```
+
+Or with pip, which installs only donorscout and Snakemake (Python 3.11 or later):
+
+```bash
+python3.11 -m venv .venv
+.venv/bin/pip install .          # or the wheel in dist/; use -e . to work on the code
+```
+
+The other programs must then be on `PATH`, or in a folder given with an option:
+
+| Program | Tested version | Option |
+|---|---|---|
+| fastp, blastn, makeblastdb | 1.3.6, 2.15.0, 2.15.0 | - |
+| SPAdes | 3.15.5 | `--spades-bin` |
+| MUMmer 4 and R | 4.0.0rc1, 4.2.3 | `--plot-bin` (homostack does not work with MUMmer 3) |
+| [Homotools](https://github.com/liu3zhenlab/homotools) | homostack 0.3.7 | `--homotools-dir` |
+
+`donorscout check` shows which programs it finds. `donorscout run` checks them before it starts.
+
+## Run
+
+```bash
+donorscout run run_S1 --slurm \
+  --ref ref.fasta --donor donor.fasta --grna gRNA.fasta \
+  --r1 S1_1.fq.gz --r2 S1_2.fq.gz --prefix S1 \
+  --threads 16 --memory 128 \
+  --homotools-dir /path/homotools --spades-bin /path/spades/bin --plot-bin /path/homotools_env/bin \
+  --partition NAME --account NAME
+```
+
+- Add `--dry-run` to see the steps first. Without `--slurm` it runs on this machine (`--cores N`).
+- The first run writes `config.yaml`, `samples.tsv` and `slurm/config.yaml` to the run folder. All
+  thresholds are in `config.yaml`. Add rows to `samples.tsv` for more samples.
+- With `--slurm`, keep the command alive (for example in `tmux`) until it ends. It uses little CPU.
+
+**Resume:** run `donorscout run run_S1 --slurm` again. Finished steps are kept, and a changed setting
+re-runs only the steps that use it. So does a change in the code of a step (except in `common.py`). If it says the folder is locked, check that no other donorscout is
+still running there, then use `donorscout run run_S1 --unlock`.
+
+## Outputs
+
+| File | Content |
+|---|---|
+| `05_summary/S1.loci.tsv` | One row per target: the insertion call. Start here |
+| `05_summary/S1.unmatched.fasta` | Parts of donor contigs that match neither donor nor reference |
+| `05_summary/S1.donor_contigs.tsv` | One row per donor insertion on a contig |
+| `05_plot/S1/S1.target1.pdf` | Reference target (guides in orange), whole contig and donor, stacked |
+| `05_plot/S1/S1.target1.zoom.pdf` | The same, with contigs cut to the donor and `zoom_flank` bp beside it |
+| `04_grna/targets.tsv`, `guide_sites.tsv` | Target regions; every guide hit, including partial ones |
+| `03_blast/donor_shared_with_ref.tsv` | Donor parts also found in the reference; ignored as evidence |
+| `02_assembly/S1.fasta` | Contigs |
+| `logs/` | One log per step |
+
+`call` in the loci table:
+
+- `both_edges`: one left and one right edge. `replaced_start` to `replaced_end` is the reference sequence
+  that is gone. `note` says if the edges are on different contigs; the insertion is then inferred.
+- `one_edge`: only one side of the insertion was found.
+- `several_edges`: contigs disagree about an edge, as with mixed or rearranged insertions.
+- `not_found`: no donor-containing contig was placed at the target. This does not prove there is none.
+
+`donor_junctions` in the contigs table lists places where the donor sequence jumps. `head_to_tail:3627>6` means
+donor position 3627 is followed by 6: two copies in a row, or a circular copy. `none` means no jump was found.
+
+`status` in the contigs table:
+
+- `at_target`: every breakpoint found is inside a target region (guide sites plus `flank`).
+- `elsewhere`: no breakpoint is in a target region.
+- `mixed`: one side is in a target region and the other is not.
+- `ambiguous`: a flank fits several places equally well; they are listed in `note`.
+- `unplaced`: the contig has donor sequence but no reference match above the thresholds.
+
+A breakpoint is the reference base next to the donor sequence. `left` and `right` follow the contig, not
+the chromosome. Positions are 1-based. `cut` is the last base left of the expected SpCas9 cut, 3 bp from
+an NGG PAM. If the PAM follows the reverse complement of a guide, `pam_strand` differs from `strand` and
+`logs/guides.log` has a warning. If there is no NGG, `pam_strand` is NA and the cut is a guess.
+
+## Test
+
+```bash
+.venv/bin/pip install -e '.[test]'
+.venv/bin/pytest tests/test_modules.py        # module logic; seconds, no programs needed
+DONORSCOUT_HOMOTOOLS=... DONORSCOUT_SPADES_BIN=... DONORSCOUT_PLOT_BIN=... .venv/bin/pytest    # everything
+```
+
+## Code
+
+`src/donorscout/` has one module per step (`trim.py`, `assemble.py`, `blast.py`, `guides.py`, `insertions.py`,
+`plot.py`), helpers in `common.py`, the program check in `check.py` and the command line in `cli.py`.
+`workflow/Snakefile` only connects the steps.

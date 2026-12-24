@@ -1,0 +1,10 @@
+.venv/
+dist/
+build/
+*.egg-info/
+__pycache__/
+.pytest_cache/
+run_*/
+run_*.log
+*.fq.gz
+*.fastq.gz

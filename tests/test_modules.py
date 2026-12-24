@@ -1,0 +1,132 @@
+"""Fast tests of the module logic. They need no external programs."""
+import random
+
+import pytest
+
+from donorscout.common import DonorscoutError, Hit, merge, read_fasta, revcomp
+from donorscout.blast import in_shared
+from donorscout.guides import find_cut, find_targets, guide_sites
+from donorscout.insertions import call_loci, donor_junctions, find_insertions, unmatched
+
+TARGETS = [dict(target="target1", chrom="chr1", start="1000", end="5000")]
+GUIDES = [dict(guide="g1", chrom="chr1", cut="2000", match="full")]
+
+
+def hit(query, subject, qs, qe, ss, se, qlen=3000, slen=2000, pident=100.0, bits=None, mismatch=0):
+    n = qe - qs + 1
+    return Hit(query, subject, pident, n, mismatch, 0, qs, qe, ss, se, 0.0, bits or 2.0 * n, qlen, slen)
+
+
+def call(donor, ref, shared=()):
+    rows, flanks = find_insertions("s", donor, ref, ref, shared, GUIDES, TARGETS, 600)
+    return rows, call_loci("s", rows, flanks, TARGETS)[0]
+
+
+def test_insertion_on_one_contig():
+    rows, locus = call([hit("c", "d", 1001, 2000, 1, 1000)],
+                       [hit("c", "chr1", 1, 1000, 1001, 2000), hit("c", "chr1", 2001, 3000, 2501, 3500)])
+    assert rows[0]["status"] == "at_target" and rows[0]["distance_to_cut"] == 0
+    assert (locus["call"], locus["left_edge"], locus["right_edge"]) == ("both_edges", "2000", "2501")
+    assert (locus["replaced_start"], locus["replaced_end"], locus["replaced_bp"]) == (2001, 2500, 500)
+    assert (locus["donor_orientation"], locus["note"]) == ("+", "ok")
+
+
+def test_same_insertion_from_a_reversed_contig():
+    rows, locus = call([hit("c", "d", 1001, 2000, 1000, 1)],
+                       [hit("c", "chr1", 1, 1000, 3500, 2501), hit("c", "chr1", 2001, 3000, 2000, 1001)])
+    assert (locus["left_edge"], locus["right_edge"], locus["donor_orientation"]) == ("2000", "2501", "+")
+
+
+def test_edges_on_two_contigs():
+    """Like KV285: each contig ends inside the donor, and one of them is reversed."""
+    rows, locus = call([hit("a", "d", 1, 900, 1001, 1900), hit("b", "d", 1, 80, 82, 3)],
+                       [hit("a", "chr1", 1000, 3000, 2000, 1), hit("b", "chr1", 100, 900, 2501, 3301)])
+    assert {r["note"] for r in rows} == {"one side only"}
+    assert (locus["call"], locus["replaced_bp"], locus["donor_orientation"]) == ("both_edges", 500, "-")
+    assert "different contigs" in locus["note"]
+
+
+def test_no_loss_one_edge_several_edges_and_none():
+    donor = [hit("c", "d", 1001, 2000, 1, 1000)]
+    left, right = hit("c", "chr1", 1, 1000, 1001, 2000), hit("c", "chr1", 2001, 3000, 2001, 3000)
+    _, locus = call(donor, [left, right])
+    assert (locus["replaced_bp"], locus["replaced_start"]) == (0, "NA")
+    assert call(donor, [left])[1]["call"] == "one_edge"
+    other = [hit("e", "d", 1001, 2000, 1, 1000)], [hit("e", "chr1", 1, 1000, 1101, 2100)]
+    assert call(donor + other[0], [left, right] + other[1])[1]["call"] == "several_edges"
+    assert call([], [])[1]["call"] == "not_found"
+
+
+def test_status():
+    donor = [hit("c", "d", 1001, 2000, 1, 1000)]
+    at, away = hit("c", "chr1", 1, 1000, 1001, 2000), hit("c", "chr2", 2001, 3000, 1, 1000)
+    twin = hit("c", "chr3", 1, 1000, 1, 1000)
+    assert call(donor, [])[0][0]["status"] == "unplaced"
+    assert call(donor, [away])[0][0]["status"] == "elsewhere"
+    assert call(donor, [at, away])[0][0]["status"] == "mixed"
+    rows, locus = call(donor, [at, twin])
+    assert rows[0]["status"] == "ambiguous" and "chr3:1-1000" in rows[0]["note"]
+    assert locus["call"] == "not_found" and "ambiguous contigs left out: c" in locus["note"]
+
+
+def test_donor_junctions():
+    a = hit("c", "d", 1, 1000, 1001, 2000)
+    assert donor_junctions([a]) == []
+    assert donor_junctions([a, hit("c", "d", 1000, 1800, 5, 805)]) == ["head_to_tail:2000>5"]
+    assert donor_junctions([hit("c", "d", 1, 1000, 1000, 1), hit("c", "d", 1001, 1800, 2000, 1201)]) == ["head_to_tail:1>2000"]
+    assert donor_junctions([a, hit("c", "d", 1001, 1800, 2000, 1201)]) == ["inverted:2000>2000"]
+    first = hit("c", "d", 1, 500, 1, 500)
+    assert donor_junctions([first, hit("c", "d", 501, 900, 1201, 1600)]) == ["rearranged:500>1201"]
+    assert donor_junctions([first, hit("c", "d", 505, 900, 503, 898)]) == []       # a small indel
+    assert donor_junctions([first, hit("c", "d", 600, 900, 1201, 1502)]) == []     # not adjacent
+    assert donor_junctions([a, hit("c", "d", 100, 200, 5, 105)]) == []             # inside the first
+
+
+def test_unmatched():
+    seq = "A" * 10 + "C" * 40 + "G" * 50
+    hits = [hit("c", "d", 1, 10, 1, 10)], [hit("c", "chr1", 51, 100, 1, 50)]
+    assert unmatched({"c": seq}, *hits, 30) == {"c:11-50": "C" * 40}
+    assert unmatched({"c": seq}, *hits, 41) == {}
+    assert unmatched({"c": seq}, hits[0], [], 30) == {"c:11-100": seq[10:]}
+
+
+def test_shared_regions():
+    regions = [dict(donor="d", start="100", end="200")]
+    assert in_shared(hit("c", "d", 1, 50, 199, 150), regions)
+    assert not in_shared(hit("c", "d", 1, 60, 150, 209), regions)
+    assert merge([(5, 9), (1, 4), (20, 30)]) == [[1, 9], [20, 30]]
+
+
+def test_cut_follows_the_pam():
+    guide = "ATCTATCATACTTACATCAT"
+    assert find_cut("TTTTT" + guide + "AGGTT", 6, 25, "+") == (22, "AGG", "+")
+    assert find_cut("TTCCT" + guide + "ATATT", 6, 25, "-") == (8, "AGG", "-")
+    assert find_cut("TTCCT" + guide + "ATATT", 6, 25, "+") == (8, "AGG", "-")      # listed as the other strand
+    assert find_cut("TTTTT" + guide + "ATATT", 6, 25, "+") == (22, "ATA", "NA")
+
+
+def test_guides_are_not_guessed(capsys):
+    """Repeated, distant, partial and missing guides."""
+    rng = random.Random(3)
+    dna = lambda n: "".join(rng.choice("ACGT") for _ in range(n))
+    guides = {"g1": dna(20), "g2": dna(20), "g3": dna(20)}
+    ref = {"a": dna(5000) + guides["g1"] + dna(45000) + guides["g1"] + dna(5000),
+           "b": dna(300) + revcomp(guides["g2"]) + dna(5000)}
+    hits = [hit("g1", "a", 1, 20, 5001, 5020), hit("g1", "a", 1, 20, 50021, 50040),
+            hit("g2", "b", 1, 20, 320, 301), hit("g3", "b", 1, 16, 1000, 1015)]
+    sites = guide_sites(hits, guides, ref)
+    targets = find_targets(sites, guides, ref, 1000, 20000)
+    assert [(t["chrom"], t["start"], t["end"]) for t in targets] == [("a", 4001, 6020), ("a", 49021, 51040), ("b", 1, 1320)]
+    assert [t["note"].split(":")[0] for t in targets] == ["AMBIGUOUS", "AMBIGUOUS", "ok"]
+    assert sites[-1]["match"] == "partial_16bp" and sites[-1]["target"] == "NA"
+    err = capsys.readouterr().err
+    assert "g3 has no perfect" in err and "g1 has 2 perfect" in err
+    with pytest.raises(DonorscoutError):
+        find_targets(sites[-1:], guides, ref, 1000, 20000)
+
+
+def test_bad_fasta(tmp_path):
+    f = tmp_path / "x.fa"
+    f.write_text(">a\nAC\n>a\nGT\n")
+    with pytest.raises(DonorscoutError):
+        read_fasta(f)

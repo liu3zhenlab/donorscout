@@ -1,0 +1,48 @@
+# donorscout settings. Changing a setting re-runs only the steps that use it.
+
+reference: @REFERENCE@
+donor: @DONOR@          # exactly one sequence
+grna: @GRNA@            # one record per guide, without the PAM
+samples: samples.tsv    # columns: sample, fq1, fq2
+
+tools:
+  # Folders put at the front of PATH for one step only. Leave "" to use PATH as it is.
+  spades_bin: @SPADES_BIN@       # has spades.py
+  plot_bin: @PLOT_BIN@           # has MUMmer 4 (nucmer, show-coords) and R, for homostack
+  homotools_dir: @HOMOTOOLS@     # clone of github.com/liu3zhenlab/homotools
+
+trim:                 # step 1, fastp
+  threads: @TRIM_THREADS@
+  mem_mb: 8000
+  runtime: 240        # minutes
+
+assemble:             # step 2, SPAdes; its -t and -m follow these values
+  threads: @THREADS@
+  mem_mb: @MEM_MB@
+  runtime: 1440
+
+blast:                # step 3, BLAST of the contigs; hits must be ABOVE these values
+  threads: 4
+  mem_mb: 8000
+  runtime: 60
+  donor_min_identity: 99
+  donor_min_length: 50
+  ref_min_identity: 99
+  ref_min_length: 500
+  # Donor parts that also occur in the reference (such as a native promoter) are found by
+  # BLAST. Contig hits lying wholly inside them are not evidence of an insertion.
+  shared_min_identity: 90
+  shared_min_length: 50
+
+target:               # step 4, guide sites
+  flank: 1000             # bp added on each side of the guide sites
+  max_guide_distance: 20000   # guide sites closer than this form one target
+
+summary:              # step 5
+  merge_gap: 600      # donor hits on a contig closer than this are one insertion
+  min_unmatched: 30   # shortest contig stretch matching neither donor nor reference to write out
+
+plot:                 # step 5, homostack
+  identity: 90
+  match: 50
+  zoom_flank: 2000    # contig bp kept beside the donor in the extra zoomed plot; 0 for no such plot

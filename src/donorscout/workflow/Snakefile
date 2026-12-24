@@ -1,0 +1,255 @@
+import ast
+import hashlib
+import re
+import shlex
+import sys
+from pathlib import Path
+
+from snakemake.exceptions import WorkflowError
+
+import donorscout
+from donorscout.common import read_fasta
+
+DS = f"{shlex.quote(sys.executable)} -m donorscout"
+REF, DONOR, GRNA = config["reference"], config["donor"], config["grna"]
+TOOLS = config["tools"]
+DB_EXT = ["ndb", "nhr", "nin", "njs", "not", "nsq", "ntf", "nto"]
+
+
+def check_inputs():
+    """Stop now, not hours later, if the inputs cannot work."""
+    for key in ("reference", "donor", "grna", "samples"):
+        if not Path(config[key]).is_file():
+            raise WorkflowError(f"config.yaml: {key} file not found: {config[key]}")
+    if len(read_fasta(DONOR)) != 1:
+        raise WorkflowError(f"The donor file must hold exactly one sequence: {DONOR}")
+    if not read_fasta(GRNA):
+        raise WorkflowError(f"No guide sequences in {GRNA}")
+    with open(config["samples"]) as fh:
+        lines = [l.rstrip("\r\n").split("\t") for l in fh if l.strip() and not l.startswith("#")]
+    if not lines or lines[0][:3] != ["sample", "fq1", "fq2"]:
+        raise WorkflowError(f"{config['samples']}: the header must be sample, fq1, fq2 (tab-separated)")
+    samples = {}
+    for row in lines[1:]:
+        if len(row) < 3:
+            raise WorkflowError(f"{config['samples']}: expected 3 columns in {row}")
+        name, fq1, fq2 = row[:3]
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]*(_[A-Za-z0-9.-]+)*", name):
+            raise WorkflowError(f"Sample name '{name}': use letters, digits, '.', '-' and single '_'")
+        if name in samples:
+            raise WorkflowError(f"Sample '{name}' is listed twice")
+        if Path(fq1).resolve() == Path(fq2).resolve():
+            raise WorkflowError(f"Sample '{name}': fq1 and fq2 are the same file")
+        for fq in (fq1, fq2):
+            if not Path(fq).is_file():
+                raise WorkflowError(f"Sample '{name}': file not found: {fq}")
+            with open(fq, "rb") as fh:
+                if fh.read(2) != b"\x1f\x8b":
+                    raise WorkflowError(f"Sample '{name}': not a gzip file: {fq}")
+        samples[name] = (fq1, fq2)
+    if not samples:
+        raise WorkflowError(f"{config['samples']}: no samples")
+    return samples
+
+
+SAMPLES = check_inputs()
+
+
+def code(module):
+    """Fingerprint of a module's code, so that a step re-runs when its code changes.
+
+    Comments and layout do not count. common.py is left out, to not repeat an assembly
+    for every small change there.
+    """
+    source = (Path(donorscout.__file__).parent / f"{module}.py").read_text()
+    return hashlib.sha1(ast.dump(ast.parse(source)).encode()).hexdigest()[:12]
+
+
+def res(section, key):
+    """Memory grows on each retry; the time limit does not."""
+    if key == "mem_mb":
+        return lambda wc, attempt: config[section]["mem_mb"] * attempt
+    return config[section][key]
+
+
+wildcard_constraints:
+    sample="|".join(re.escape(s) for s in SAMPLES),
+
+
+# Short single-core steps. With SLURM they run beside the main process.
+localrules: all, db, shared, guides, insertions, plot
+
+
+rule all:
+    input:
+        expand("05_summary/{sample}.loci.tsv", sample=SAMPLES),
+        expand("05_plot/{sample}", sample=SAMPLES),
+
+
+rule db:
+    input:
+        lambda wc: {"ref": REF, "donor": DONOR}[wc.db],
+    output:
+        multiext("00_db/{db}", *["." + e for e in DB_EXT]),
+    log:
+        "logs/db.{db}.log",
+    wildcard_constraints:
+        db="ref|donor",
+    shell:
+        "{DS} db --fasta {input:q} --out 00_db/{wildcards.db} > {log:q} 2>&1"
+
+
+rule shared:
+    input:
+        donor=DONOR,
+        db=multiext("00_db/ref", *["." + e for e in DB_EXT]),
+    output:
+        "03_blast/donor_shared_with_ref.tsv",
+    log:
+        "logs/shared.log",
+    params:
+        code=code("blast"),
+        pid=config["blast"]["shared_min_identity"],
+        length=config["blast"]["shared_min_length"],
+    shell:
+        "{DS} shared --donor {input.donor:q} --ref-db 00_db/ref --out {output:q} "
+        "--min-identity {params.pid} --min-length {params.length} > {log:q} 2>&1"
+
+
+rule trim:
+    input:
+        r1=lambda wc: SAMPLES[wc.sample][0],
+        r2=lambda wc: SAMPLES[wc.sample][1],
+    output:
+        r1="01_trim/{sample}_c1.fq.gz",
+        r2="01_trim/{sample}_c2.fq.gz",
+        json="01_trim/{sample}.json",
+        html="01_trim/{sample}.html",
+    log:
+        "logs/trim.{sample}.log",
+    params:
+        code=code("trim"),
+    threads: config["trim"]["threads"]
+    resources:
+        mem_mb=res("trim", "mem_mb"),
+        runtime=res("trim", "runtime"),
+    shell:
+        "{DS} trim --r1 {input.r1:q} --r2 {input.r2:q} --out 01_trim/{wildcards.sample} "
+        "--threads {threads} > {log:q} 2>&1"
+
+
+rule assemble:
+    input:
+        r1=rules.trim.output.r1,
+        r2=rules.trim.output.r2,
+    output:
+        "02_assembly/{sample}.fasta",
+    log:
+        "logs/assemble.{sample}.log",
+    params:
+        code=code("assemble"),
+        bin=TOOLS["spades_bin"],
+    threads: config["assemble"]["threads"]
+    resources:
+        mem_mb=res("assemble", "mem_mb"),
+        runtime=res("assemble", "runtime"),
+    shell:
+        "{DS} assemble --r1 {input.r1:q} --r2 {input.r2:q} --out {output:q} --threads {threads} "
+        "--memory $(( {resources.mem_mb} / 1024 )) --spades-bin {params.bin:q} > {log:q} 2>&1"
+
+
+rule contigs:
+    input:
+        contigs=rules.assemble.output,
+        shared=rules.shared.output,
+        db=multiext("00_db/ref", *["." + e for e in DB_EXT]),
+        donor_db=multiext("00_db/donor", *["." + e for e in DB_EXT]),
+    output:
+        multiext("03_blast/{sample}.b2donor", "", ".tophit.fasta", ".tophit2genome", ".tophit2genome.all"),
+    log:
+        "logs/contigs.{sample}.log",
+    params:
+        code=code("blast"),
+        dpid=config["blast"]["donor_min_identity"],
+        dlen=config["blast"]["donor_min_length"],
+        rpid=config["blast"]["ref_min_identity"],
+        rlen=config["blast"]["ref_min_length"],
+    threads: config["blast"]["threads"]
+    resources:
+        mem_mb=res("blast", "mem_mb"),
+        runtime=res("blast", "runtime"),
+    shell:
+        "{DS} contigs --contigs {input.contigs:q} --donor-db 00_db/donor --ref-db 00_db/ref "
+        "--shared {input.shared:q} --out 03_blast/{wildcards.sample} "
+        "--donor-min-identity {params.dpid} --donor-min-length {params.dlen} "
+        "--ref-min-identity {params.rpid} --ref-min-length {params.rlen} --threads {threads} > {log:q} 2>&1"
+
+
+rule guides:
+    input:
+        grna=GRNA,
+        ref=REF,
+        db=multiext("00_db/ref", *["." + e for e in DB_EXT]),
+    output:
+        hits="04_grna/grna2ref.blast.tsv",
+        guides="04_grna/guide_sites.tsv",
+        targets="04_grna/targets.tsv",
+    log:
+        "logs/guides.log",
+    params:
+        code=code("guides"),
+        flank=config["target"]["flank"],
+        distance=config["target"]["max_guide_distance"],
+    shell:
+        "{DS} guides --grna {input.grna:q} --reference {input.ref:q} --ref-db 00_db/ref --outdir 04_grna "
+        "--flank {params.flank} --max-distance {params.distance} > {log:q} 2>&1"
+
+
+rule insertions:
+    input:
+        rules.contigs.output,
+        shared=rules.shared.output,
+        guides=rules.guides.output.guides,
+        targets=rules.guides.output.targets,
+    output:
+        contigs="05_summary/{sample}.donor_contigs.tsv",
+        loci="05_summary/{sample}.loci.tsv",
+        unmatched="05_summary/{sample}.unmatched.fasta",
+    log:
+        "logs/insertions.{sample}.log",
+    params:
+        code=code("insertions"),
+        gap=config["summary"]["merge_gap"],
+        unmatched=config["summary"]["min_unmatched"],
+    shell:
+        "{DS} insertions --sample {wildcards.sample} --blast 03_blast/{wildcards.sample} "
+        "--shared {input.shared:q} --guides {input.guides:q} --targets {input.targets:q} "
+        "--out 05_summary/{wildcards.sample} --merge-gap {params.gap} "
+        "--min-unmatched {params.unmatched} > {log:q} 2>&1"
+
+
+rule plot:
+    input:
+        summary=rules.insertions.output.contigs,
+        contigs="03_blast/{sample}.b2donor.tophit.fasta",
+        guides=rules.guides.output.guides,
+        targets=rules.guides.output.targets,
+        ref=REF,
+        donor=DONOR,
+    output:
+        directory("05_plot/{sample}"),
+    log:
+        "logs/plot.{sample}.log",
+    params:
+        code=code("plot"),
+        homotools=TOOLS["homotools_dir"],
+        bin=TOOLS["plot_bin"],
+        identity=config["plot"]["identity"],
+        match=config["plot"]["match"],
+        zoom=config["plot"]["zoom_flank"],
+    shell:
+        "{DS} plot --sample {wildcards.sample} --summary {input.summary:q} --contigs {input.contigs:q} "
+        "--guides {input.guides:q} --targets {input.targets:q} --reference {input.ref:q} "
+        "--donor {input.donor:q} --outdir {output:q} --homotools-dir {params.homotools:q} "
+        "--plot-bin {params.bin:q} --identity {params.identity} --match {params.match} "
+        "--zoom-flank {params.zoom} > {log:q} 2>&1"

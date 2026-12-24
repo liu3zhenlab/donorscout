@@ -1,25 +1,17 @@
+# conda env create --solver libmamba -f environment.yml
+# Everything donorscout needs except Homotools, which is a git clone (see README.md).
 name: donorscout
-
 channels:
   - conda-forge
   - bioconda
-
-channel_priority: strict
-
 dependencies:
-
   - python=3.11
   - fastp
   - spades
   - blast
-  - minimap2
-  - samtools
-  - biopython
-  - pandas
-  - numpy
-  - matplotlib
-  - openpyxl
-  - pytest
+  - mummer4
+  - r-base
+  - perl
   - pip
   - pip:
       - .

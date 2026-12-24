@@ -2,28 +2,29 @@
 requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
-
 [project]
 name = "donorscout"
-version = "0.1.0"
-description = "Identification of CRISPR donor DNA insertion sites from sequencing data"
-authors = [
-    {name = "DonorScout Development Team"}
-]
-requires-python = ">=3.10"
-
+version = "0.3.0"
+description = "Find CRISPR donor-DNA insertions from Illumina paired-end reads"
+readme = "README.md"
+requires-python = ">=3.11"
 dependencies = [
-    "biopython>=1.85",
-    "pandas>=2.0",
-    "numpy>=1.26",
-    "matplotlib>=3.8",
-    "openpyxl>=3.1"
+    "snakemake>=9,<10",
+    "snakemake-executor-plugin-slurm>=1",
+    "pyyaml",
 ]
 
+[project.optional-dependencies]
+test = ["pytest"]
 
 [project.scripts]
 donorscout = "donorscout.cli:main"
 
-
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+donorscout = ["template/*", "workflow/Snakefile", "workflow/profiles/slurm/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
