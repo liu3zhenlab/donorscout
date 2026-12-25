@@ -111,11 +111,13 @@ def test_target_insertion(edited):
     rows = table(edited / "05_summary/edited.donor_contigs.tsv")
     assert rows and {r["status"] for r in rows} == {"at_target"}
     near(breakpoints(rows), "chrA", [20017, 22004])
+    counts = {r["category"]: int(r["insertions"]) for r in table(edited / "05_summary/edited.summary.tsv")}
+    assert counts == {"on_target": len(rows), "off_target": 0, "unplaced": 0}
     (locus,) = table(edited / "05_summary/edited.loci.tsv")
     assert (locus["call"], locus["donor_orientation"], locus["note"]) == ("both_edges", "+", "ok")
     assert abs(int(locus["replaced_bp"]) - 1986) <= 6
     for name in ("edited.target1.pdf", "edited.target1.zoom.pdf"):
-        assert (edited / "05_plot/edited" / name).stat().st_size > 3000
+        assert (edited / "06_plot/edited" / name).stat().st_size > 3000
 
 
 def test_second_run_does_nothing(edited):
@@ -166,7 +168,19 @@ def test_three_samples_in_one_run(data, tmp_path):
     rows = table(out / "05_summary/stray.donor_contigs.tsv")
     assert rows and {r["status"] for r in rows} == {"elsewhere"}
     near(breakpoints(rows), "chrB", [10000, 10001])
-    assert (out / "05_plot/stray/stray.target1.no_contigs.txt").exists()
+    (off,) = table(out / "05_summary/stray.offtargets.tsv")
+    assert off["chrom"] == "chrB" and abs(int(off["start"]) - 10000) <= 3
+    assert table(out / "05_summary/stray.unplaced.tsv") == []
+    counts = {r["category"]: int(r["insertions"]) for r in table(out / "05_summary/stray.summary.tsv")}
+    assert counts == {"on_target": 0, "off_target": 1, "unplaced": 0}
+    # the off-target site is plotted too, without guide RNA marks
+    assert (out / "06_plot/stray/stray.offtarget1.pdf").stat().st_size > 3000
+    assert (out / "06_plot/stray/stray.offtarget1.zoom.pdf").stat().st_size > 3000
+    assert not (out / "06_plot/stray/offtarget1/grna.bed").read_text()
+    for name in ("edited", "wild"):
+        assert table(out / f"05_summary/{name}.offtargets.tsv") == []
+        assert not list((out / f"06_plot/{name}").glob("*offtarget*"))
+    assert (out / "06_plot/stray/stray.target1.no_contigs.txt").exists()
     # the native promoter must not be reported as an insertion
     assert table(out / "05_summary/wild.donor_contigs.tsv") == []
 

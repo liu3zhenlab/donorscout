@@ -15,6 +15,12 @@ COLS = ["sample", "contig", "contig_length", "insertion", "contig_start", "conti
         "right_flank_bp", "right_gap_bp", "nearest_guide", "distance_to_cut", "target", "status", "note"]
 LOCUS_COLS = ["sample", "target", "chrom", "call", "left_edge", "right_edge", "replaced_start", "replaced_end",
               "replaced_bp", "donor_orientation", "contigs", "note"]
+OFFTARGET_COLS = ["sample", "offtarget", "contig", "contig_length", "insertion", "chrom", "start", "end",
+                  "left_breakpoint", "right_breakpoint", "contig_start", "contig_end", "donor_start", "donor_end",
+                  "donor_strand", "donor_specific_bp", "donor_junctions", "status", "note"]
+UNPLACED_COLS = ["sample", "contig", "contig_length", "insertion", "contig_start", "contig_end", "donor_start",
+                 "donor_end", "donor_strand", "donor_identity", "donor_specific_bp", "donor_junctions", "note"]
+SUMMARY_COLS = ["sample", "category", "insertions", "contigs", "locations", "contig_names"]
 REACH = 50      # alignments ending within this many bp of the closest one compete
 TIE = 0.95      # a rival with this share of the best bit score makes a location ambiguous
 SLACK = 20      # donor pieces that line up within this many bp are one stretch
@@ -28,7 +34,8 @@ def add_arguments(p):
     p.add_argument("--guides", required=True, help="guide_sites.tsv")
     p.add_argument("--targets", required=True, help="targets.tsv")
     p.add_argument("--out", required=True, metavar="PREFIX",
-                   help="writes PREFIX.donor_contigs.tsv, PREFIX.loci.tsv and PREFIX.unmatched.fasta")
+                   help="writes PREFIX.summary.tsv, PREFIX.loci.tsv, PREFIX.offtargets.tsv, "
+                        "PREFIX.unplaced.tsv, PREFIX.donor_contigs.tsv and PREFIX.unmatched.fasta")
     p.add_argument("--merge-gap", type=int, default=600,
                    help="donor hits on a contig closer than this are one insertion (600)")
     p.add_argument("--min-unmatched", type=int, default=30,
@@ -222,6 +229,56 @@ def call_loci(sample, rows, flanks, targets):
     return loci
 
 
+def off_targets(rows, flanks, targets):
+    """Donor insertions joined to reference sequence outside every target region.
+
+    A row needs both donor sequence and a located reference flank, so each one is a real
+    junction with a position in the genome. Insertions whose contig holds donor sequence
+    only have no position and are listed by unplaced() instead. chrom, start and end give
+    the stretch the off-target breakpoints lie in, and are NA only when the two sides fall
+    on different chromosomes.
+    """
+    out = []
+    for i, (row, sides) in enumerate(zip(rows, flanks), 1):
+        away = [s for s in sides if not target_of(s, targets)]
+        if not away:
+            continue
+        chroms = {s.chrom for s in away}
+        notes = [row["note"]] if row["note"] != "ok" else []
+        if row["status"] == "mixed":
+            notes.append("the other side is at a target, so this looks like a rearrangement")
+        if len(chroms) > 1:
+            notes.append("the two sides are on different chromosomes: " + ",".join(sorted(chroms)))
+        new = dict(row, offtarget=f"offtarget{len(out) + 1}", note="; ".join(notes) or "ok")
+        new["chrom"] = away[0].chrom if len(chroms) == 1 else "NA"
+        new["start"] = min(s.pos for s in away) if len(chroms) == 1 else "NA"
+        new["end"] = max(s.pos for s in away) if len(chroms) == 1 else "NA"
+        out.append(new)
+    return out
+
+
+def unplaced(rows, flanks):
+    """Donor insertions with no reference sequence beside them, so they have no position."""
+    return [row for row, sides in zip(rows, flanks) if not sides]
+
+
+def summarize(sample, rows, flanks, targets, loci, off, lost):
+    """Counts of the insertions found, by where they sit.
+
+    An insertion with one side at a target and the other elsewhere counts in both groups.
+    """
+    at = [row for row, sides in zip(rows, flanks) if any(target_of(s, targets) for s in sides)]
+    here = ",".join(dict.fromkeys(f"{t['chrom']}:{t['left_edge']}-{t['right_edge']}"
+                                  for t in loci if t["call"] != "not_found"))
+    there = ",".join(dict.fromkeys(f"{r['chrom']}:{r['start']}-{r['end']}" for r in off if r["chrom"] != "NA"))
+    groups = [("on_target", at, here), ("off_target", off, there), ("unplaced", lost, "")]
+    return [dict(sample=sample, category=name, insertions=len(group),
+                 contigs=len({r["contig"] for r in group}),
+                 locations=where or "NA",
+                 contig_names=",".join(dict.fromkeys(r["contig"] for r in group)) or "NA")
+            for name, group, where in groups]
+
+
 def unmatched(contigs, donor_hits, ref_hits, min_length):
     """Contig stretches that match neither the donor nor the reference."""
     found = {}
@@ -241,10 +298,20 @@ def main(a):
     rows, flanks = find_insertions(a.sample, donor, ref, read_hits(f"{a.blast}.b2donor.tophit2genome.all"),
                                    read_tsv(a.shared), read_tsv(a.guides), targets, a.merge_gap)
     loci = call_loci(a.sample, rows, flanks, targets)
+    off, lost = off_targets(rows, flanks, targets), unplaced(rows, flanks)
+    summary = summarize(a.sample, rows, flanks, targets, loci, off, lost)
     write_tsv(f"{a.out}.donor_contigs.tsv", COLS, rows)
     write_tsv(f"{a.out}.loci.tsv", LOCUS_COLS, loci)
+    write_tsv(f"{a.out}.offtargets.tsv", OFFTARGET_COLS, off)
+    write_tsv(f"{a.out}.unplaced.tsv", UNPLACED_COLS, lost)
+    write_tsv(f"{a.out}.summary.tsv", SUMMARY_COLS, summary)
     write_fasta(f"{a.out}.unmatched.fasta",
                 unmatched(read_fasta(f"{a.blast}.b2donor.tophit.fasta"), donor, ref, a.min_unmatched))
     print(f"{a.sample}: {len(rows)} donor insertion(s) on {len({r['contig'] for r in rows})} contig(s)")
     for t in loci:
         print("{target}: {call}, left edge {left_edge}, right edge {right_edge}; {note}".format(**t))
+    for r in off:
+        where = f"{r['chrom']}:{r['start']}-{r['end']}" if r["chrom"] != "NA" else "two chromosomes"
+        print(f"{r['offtarget']}: {where} on {r['contig']} ({r['status']})")
+    for s in summary:
+        print("{category}: {insertions} insertion(s) on {contigs} contig(s)".format(**s))

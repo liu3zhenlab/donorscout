@@ -6,7 +6,8 @@ import pytest
 from donorscout.common import DonorscoutError, Hit, merge, read_fasta, revcomp
 from donorscout.blast import in_shared
 from donorscout.guides import find_cut, find_targets, guide_sites
-from donorscout.insertions import call_loci, donor_junctions, find_insertions, unmatched
+from donorscout.insertions import (call_loci, donor_junctions, find_insertions, off_targets, summarize, unmatched,
+                                   unplaced)
 
 TARGETS = [dict(target="target1", chrom="chr1", start="1000", end="5000")]
 GUIDES = [dict(guide="g1", chrom="chr1", cut="2000", match="full")]
@@ -67,6 +68,51 @@ def test_status():
     rows, locus = call(donor, [at, twin])
     assert rows[0]["status"] == "ambiguous" and "chr3:1-1000" in rows[0]["note"]
     assert locus["call"] == "not_found" and "ambiguous contigs left out: c" in locus["note"]
+
+
+DONOR_HIT = [hit("c", "d", 1001, 2000, 1, 1000)]
+
+
+def sort_out(ref, donor=None):
+    """Return (off-target rows, unplaced rows, summary) for one contig."""
+    rows, flanks = find_insertions("s", donor or DONOR_HIT, ref, ref, (), GUIDES, TARGETS, 600)
+    off, lost = off_targets(rows, flanks, TARGETS), unplaced(rows, flanks)
+    loci = call_loci("s", rows, flanks, TARGETS)
+    return off, lost, {s["category"]: s for s in summarize("s", rows, flanks, TARGETS, loci, off, lost)}
+
+
+def test_off_targets():
+    at, away = hit("c", "chr1", 1, 1000, 1001, 2000), hit("c", "chr2", 2001, 3000, 1, 1000)
+    far = hit("c", "chr2", 1, 1000, 8001, 9000)
+    assert sort_out([at, hit("c", "chr1", 2001, 3000, 2501, 3500)])[0] == []    # at the target: not listed
+    (one,) = sort_out([away])[0]
+    assert (one["offtarget"], one["status"], one["chrom"], one["start"], one["end"]) == \
+           ("offtarget1", "elsewhere", "chr2", 1, 1)
+    (both,) = sort_out([far, away])[0]
+    assert (both["chrom"], both["start"], both["end"]) == ("chr2", 1, 9000)
+    (mixed,) = sort_out([at, away])[0]
+    assert mixed["status"] == "mixed" and "rearrangement" in mixed["note"]
+    (split,) = sort_out([hit("c", "chr3", 1, 1000, 1, 1000), away])[0]
+    assert (split["chrom"], split["start"]) == ("NA", "NA") and "different chromosomes" in split["note"]
+
+
+def test_unplaced_is_kept_out_of_the_off_targets():
+    """An off-target needs donor sequence joined to reference sequence."""
+    off, lost, summary = sort_out([])
+    assert off == [] and [r["contig"] for r in lost] == ["c"]
+    assert (summary["unplaced"]["insertions"], summary["unplaced"]["contigs"]) == (1, 1)
+    assert summary["off_target"]["insertions"] == 0 and summary["on_target"]["insertions"] == 0
+
+
+def test_summary_counts_each_group():
+    at = [hit("c", "chr1", 1, 1000, 1001, 2000), hit("c", "chr1", 2001, 3000, 2501, 3500)]
+    stray = [hit("e", "d", 1001, 2000, 1, 1000)], [hit("e", "chr2", 1, 1000, 1, 1000)]
+    off, lost, summary = sort_out(at + stray[1], DONOR_HIT + stray[0])
+    assert [r["contig"] for r in off] == ["e"] and lost == []
+    assert (summary["on_target"]["insertions"], summary["on_target"]["contig_names"]) == (1, "c")
+    assert (summary["off_target"]["insertions"], summary["off_target"]["locations"]) == (1, "chr2:1000-1000")
+    assert summary["on_target"]["locations"] == "chr1:2000-2501"
+    assert summary["unplaced"]["insertions"] == 0 and summary["unplaced"]["locations"] == "NA"
 
 
 def test_donor_junctions():

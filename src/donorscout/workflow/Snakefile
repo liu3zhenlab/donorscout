@@ -81,8 +81,8 @@ localrules: all, db, shared, guides, insertions, plot
 
 rule all:
     input:
-        expand("05_summary/{sample}.loci.tsv", sample=SAMPLES),
-        expand("05_plot/{sample}", sample=SAMPLES),
+        expand("05_summary/{sample}.summary.tsv", sample=SAMPLES),
+        expand("06_plot/{sample}", sample=SAMPLES),
 
 
 rule db:
@@ -212,6 +212,9 @@ rule insertions:
     output:
         contigs="05_summary/{sample}.donor_contigs.tsv",
         loci="05_summary/{sample}.loci.tsv",
+        offtargets="05_summary/{sample}.offtargets.tsv",
+        unplaced="05_summary/{sample}.unplaced.tsv",
+        summary="05_summary/{sample}.summary.tsv",
         unmatched="05_summary/{sample}.unmatched.fasta",
     log:
         "logs/insertions.{sample}.log",
@@ -232,10 +235,11 @@ rule plot:
         contigs="03_blast/{sample}.b2donor.tophit.fasta",
         guides=rules.guides.output.guides,
         targets=rules.guides.output.targets,
+        offtargets=rules.insertions.output.offtargets,
         ref=REF,
         donor=DONOR,
     output:
-        directory("05_plot/{sample}"),
+        directory("06_plot/{sample}"),
     log:
         "logs/plot.{sample}.log",
     params:
@@ -243,8 +247,10 @@ rule plot:
         identity=config["plot"]["identity"],
         match=config["plot"]["match"],
         zoom=config["plot"]["zoom_flank"],
+        flank=config["target"]["flank"],
     shell:
         "{DS} plot --sample {wildcards.sample} --summary {input.summary:q} --contigs {input.contigs:q} "
-        "--guides {input.guides:q} --targets {input.targets:q} --reference {input.ref:q} "
+        "--guides {input.guides:q} --targets {input.targets:q} --offtargets {input.offtargets:q} "
+        "--reference {input.ref:q} "
         "--donor {input.donor:q} --outdir {output:q} --identity {params.identity} --match {params.match} "
-        "--zoom-flank {params.zoom} > {log:q} 2>&1"
+        "--zoom-flank {params.zoom} --flank {params.flank} > {log:q} 2>&1"

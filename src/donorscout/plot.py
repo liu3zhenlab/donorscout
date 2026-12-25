@@ -14,9 +14,12 @@ def add_arguments(p):
     p.add_argument("--contigs", required=True, help="FASTA with the donor-containing contigs")
     p.add_argument("--guides", required=True, help="guide_sites.tsv")
     p.add_argument("--targets", required=True, help="targets.tsv")
+    p.add_argument("--offtargets", required=True, help="offtargets.tsv made by `donorscout insertions`")
     p.add_argument("--reference", required=True)
     p.add_argument("--donor", required=True)
     p.add_argument("--outdir", required=True)
+    p.add_argument("--flank", type=int, default=1000,
+                   help="reference bp drawn on each side of an off-target site (1000)")
     p.add_argument("--identity", type=int, default=90)
     p.add_argument("--match", type=int, default=50)
     p.add_argument("--zoom-flank", type=int, default=2000,
@@ -38,6 +41,17 @@ def main(a):
             continue
         for zoom in dict.fromkeys((0, a.zoom_flank)):
             draw(a, t, here, guides, ref, contigs, donor, out, zoom)
+    for r in read_tsv(a.offtargets):
+        # an off-target site has no guide RNA to mark, so none is drawn
+        if r["chrom"] == "NA":
+            print(f"WARNING: {a.sample}: {r['offtarget']} has sides on two chromosomes; nothing to plot",
+                  file=sys.stderr)
+            continue
+        region = dict(target=r["offtarget"], chrom=r["chrom"],
+                      start=max(1, int(r["start"]) - a.flank),
+                      end=min(len(ref[r["chrom"]]), int(r["end"]) + a.flank))
+        for zoom in dict.fromkeys((0, a.zoom_flank)):
+            draw(a, region, [r], [], ref, contigs, donor, out, zoom)
 
 
 def window(rows, length, zoom):
@@ -56,11 +70,12 @@ def draw(a, t, here, guides, ref, contigs, donor, out, zoom):
     work.mkdir(exist_ok=True)
     write_fasta(work / "target.fasta", {"target": ref[t["chrom"]][start - 1:end]})
     write_fasta(work / "donor.fasta", {"donor": donor[1]})
+    marks = [g for g in guides if g["target"] == t["target"]]
     with open(work / "grna.bed", "w") as bed:       # 0-based start, relative to the target
-        for g in guides:
-            if g["target"] == t["target"]:
-                print("target", int(g["start"]) - start, int(g["end"]) - start + 1, g["guide"], 0.2, g["strand"],
-                      "orange", sep="\t", file=bed)
+        for g in marks:
+            print("target", int(g["start"]) - start, int(g["end"]) - start + 1, g["guide"], 0.2, g["strand"],
+                  "orange", sep="\t", file=bed)
+    annot = "grna.bed" if marks else "none"
     cmd = ["perl", HOMOSTACK]
     for i, contig in enumerate(dict.fromkeys(r["contig"] for r in here), 1):
         seq, label = contigs[contig], "_".join(contig.split("_")[:2])
@@ -68,9 +83,9 @@ def draw(a, t, here, guides, ref, contigs, donor, out, zoom):
         if zoom:
             label += f":{lo + 1}-{hi}"
         write_fasta(work / f"chimctg_{i}.fasta", {f"chimctg_{i}": seq[lo:hi]})
-        for fasta, annot, title in (("target.fasta", "grna.bed", f"{t['chrom']}:{start}-{end}"),
-                                    (f"chimctg_{i}.fasta", "none", label), ("donor.fasta", "none", donor[0])):
-            cmd += ["--seq", fasta, "--annot", annot, "--plotname", title]
+        for fasta, bed, title in (("target.fasta", annot, f"{t['chrom']}:{start}-{end}"),
+                                  (f"chimctg_{i}.fasta", "none", label), ("donor.fasta", "none", donor[0])):
+            cmd += ["--seq", fasta, "--annot", bed, "--plotname", title]
     run(cmd + ["--match", a.match, "--identity", a.identity, "--threads", 1, "--prefix", "homostack",
                "--title", a.sample], cwd=work)
     # homostack can fail and still return 0, so check what it made

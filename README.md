@@ -56,11 +56,15 @@ still running there, then use `donorscout run my_results --unlock`.
 
 | File | Content |
 |---|---|
-| `05_summary/S1.loci.tsv` | One row per target: the insertion call. Start here |
+| `05_summary/S1.summary.tsv` | How many insertions are on target, off target and unplaced. Start here |
+| `05_summary/S1.loci.tsv` | One row per target: the insertion call |
+| `05_summary/S1.offtargets.tsv` | One row per insertion joined to the genome away from every target |
+| `05_summary/S1.unplaced.tsv` | Insertions on contigs that hold donor sequence but no genome sequence |
 | `05_summary/S1.unmatched.fasta` | Parts of donor contigs that match neither donor nor reference |
 | `05_summary/S1.donor_contigs.tsv` | One row per donor insertion on a contig |
-| `05_plot/S1/S1.target1.pdf` | Reference target (guides in orange), whole contig and donor, stacked |
-| `05_plot/S1/S1.target1.zoom.pdf` | The same, with contigs cut to the donor and `zoom_flank` bp beside it |
+| `06_plot/S1/S1.target1.pdf` | Reference target (guides in orange), whole contig and donor, stacked |
+| `06_plot/S1/S1.target1.zoom.pdf` | The same, with contigs cut to the donor and `zoom_flank` bp beside it |
+| `06_plot/S1/S1.offtarget1.pdf` | The same for an off-target site, with no guide marks and `flank` bp of genome |
 | `04_grna/targets.tsv`, `guide_sites.tsv` | Target regions; every guide hit, including partial ones |
 | `03_blast/donor_shared_with_ref.tsv` | Donor parts also found in the reference; ignored as evidence |
 | `02_assembly/S1.fasta` | Contigs |
@@ -73,6 +77,16 @@ still running there, then use `donorscout run my_results --unlock`.
 - `one_edge`: only one side of the insertion was found.
 - `several_edges`: contigs disagree about an edge, as with mixed or rearranged insertions.
 - `not_found`: no donor-containing contig was placed at the target. This does not prove there is none.
+
+The summary table counts the insertions in three groups, and names the contigs and locations of each:
+
+- `on_target`: at least one breakpoint inside a target region.
+- `off_target`: donor sequence joined to genome sequence away from every target. One row per insertion in
+  the off-targets table, numbered `offtarget1`, `offtarget2` and so on, with `chrom`, `start` and `end`
+  for the genomic stretch the off-target breakpoints lie in. Each is plotted like a target, but without
+  guide marks. An insertion with one side at a target and the other elsewhere counts in both groups.
+- `unplaced`: the contig holds donor sequence but no genome sequence above the thresholds, so the insertion
+  has no position. These are in the unplaced table, and often mean extra donor copies.
 
 `donor_junctions` in the contigs table lists places where the donor sequence jumps. `head_to_tail:3627>6` means
 donor position 3627 is followed by 6: two copies in a row, or a circular copy. `none` means no jump was found.
