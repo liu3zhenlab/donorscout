@@ -130,7 +130,7 @@ pytest                          # everything
 [Homotools](https://github.com/liu3zhenlab/homotools).
 
 ## Bug report
-The package was co-developed with Claude Code. Please report any bugs or suggestions on GitHub or by email to [Sanzhen Liu](mailto:liu3zhen@ksu.edu).
+The package was co-developed with Claude Code. Please report any bugs or suggestions on GitHub or email [Sanzhen Liu](mailto:liu3zhen@ksu.edu).
 
 ## License
 The package is distributed under MIT licence.
