@@ -39,4 +39,7 @@ summary:              # step 5
 plot:                 # step 5, homostack
   identity: 90
   match: 50
-  zoom_flank: 2000    # contig bp kept beside the donor in the extra zoomed plot; 0 for no such plot
+  zoom_flank: 0       # contig bp kept beside the donor in an EXTRA zoomed plot; 0 for no such plot
+
+report:               # step 6, the HTML page per sample
+  scale: 3.0          # how finely the plot PDFs are turned into images for the page

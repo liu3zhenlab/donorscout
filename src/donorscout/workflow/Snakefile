@@ -76,13 +76,12 @@ wildcard_constraints:
 
 
 # Short single-core steps. With SLURM they run beside the main process.
-localrules: all, db, shared, guides, insertions, plot
+localrules: all, db, shared, guides, insertions, plot, report
 
 
 rule all:
     input:
-        expand("05_summary/{sample}.summary.tsv", sample=SAMPLES),
-        expand("06_plot/{sample}", sample=SAMPLES),
+        expand("07_report/{sample}.report.html", sample=SAMPLES),
 
 
 rule db:
@@ -254,3 +253,21 @@ rule plot:
         "--reference {input.ref:q} "
         "--donor {input.donor:q} --outdir {output:q} --identity {params.identity} --match {params.match} "
         "--zoom-flank {params.zoom} --flank {params.flank} > {log:q} 2>&1"
+
+
+rule report:
+    input:
+        tables=rules.insertions.output,
+        plots=rules.plot.output,
+        targets=rules.guides.output.targets,
+    output:
+        "07_report/{sample}.report.html",
+    log:
+        "logs/report.{sample}.log",
+    params:
+        code=code("report"),
+        scale=config.get("report", {}).get("scale", 3.0),   # run folders made before 0.6.0 have no report section
+    shell:
+        "{DS} report --sample {wildcards.sample} --summary 05_summary/{wildcards.sample} "
+        "--targets {input.targets:q} --plots {input.plots:q} --out {output:q} "
+        "--scale {params.scale} > {log:q} 2>&1"

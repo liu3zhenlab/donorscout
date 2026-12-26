@@ -116,8 +116,29 @@ def test_target_insertion(edited):
     (locus,) = table(edited / "05_summary/edited.loci.tsv")
     assert (locus["call"], locus["donor_orientation"], locus["note"]) == ("both_edges", "+", "ok")
     assert abs(int(locus["replaced_bp"]) - 1986) <= 6
-    for name in ("edited.target1.pdf", "edited.target1.zoom.pdf"):
-        assert (edited / "06_plot/edited" / name).stat().st_size > 3000
+    assert (edited / "06_plot/edited/edited.target1.pdf").stat().st_size > 3000
+    assert not list((edited / "06_plot/edited").glob("*.zoom.pdf"))   # zoom_flank is 0 by default
+
+
+def test_report_shows_the_conclusion_and_the_plot(edited):
+    text = (edited / "07_report/edited.report.html").read_text()
+    assert "donor insertion confirmed at 1 target of 1" in text
+    assert "the donor replaced chrA:" in text and "No off-target insertion" in text
+    assert text.count("<img src=\"data:image/png;base64,") == 1      # the plot travels with the page
+    for ending in ("summary.tsv", "loci.tsv", "donor_contigs.tsv"):
+        rows = table(edited / f"05_summary/edited.{ending}")
+        assert all(str(r[c]) in text for r in rows for c in rows[0])
+
+
+def test_zoom_plot_when_asked_for(edited, tmp_path):
+    """Works on a copy, so that the shared run folder keeps its settings and its results."""
+    out = tmp_path / "zoom"
+    shutil.copytree(edited, out)
+    cfg = out / "config.yaml"
+    cfg.write_text(cfg.read_text().replace("zoom_flank: 0 ", "zoom_flank: 2000 "))
+    donorscout("run", out, "--cores", 4)
+    assert (out / "06_plot/edited/edited.target1.zoom.pdf").stat().st_size > 3000
+    assert (out / "06_plot/edited/edited.target1.pdf").stat().st_size > 3000
 
 
 def test_second_run_does_nothing(edited):
@@ -175,7 +196,6 @@ def test_three_samples_in_one_run(data, tmp_path):
     assert counts == {"on_target": 0, "off_target": 1, "unplaced": 0}
     # the off-target site is plotted too, without guide RNA marks
     assert (out / "06_plot/stray/stray.offtarget1.pdf").stat().st_size > 3000
-    assert (out / "06_plot/stray/stray.offtarget1.zoom.pdf").stat().st_size > 3000
     assert not (out / "06_plot/stray/offtarget1/grna.bed").read_text()
     for name in ("edited", "wild"):
         assert table(out / f"05_summary/{name}.offtargets.tsv") == []

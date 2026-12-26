@@ -8,6 +8,7 @@ from donorscout.blast import in_shared
 from donorscout.guides import find_cut, find_targets, guide_sites
 from donorscout.insertions import (call_loci, donor_junctions, find_insertions, off_targets, summarize, unmatched,
                                    unplaced)
+from donorscout.report import conclude, page, table_html
 
 TARGETS = [dict(target="target1", chrom="chr1", start="1000", end="5000")]
 GUIDES = [dict(guide="g1", chrom="chr1", cut="2000", match="full")]
@@ -190,3 +191,72 @@ def test_slurm_settings_are_optional(tmp_path):
     assert not {"slurm_partition", "slurm_account"} & set(resources("a"))
     cli.main(["init", str(tmp_path / "b"), *inputs, "--prefix", "s", "--partition", "p,q", "--account", "me"])
     assert (resources("b")["slurm_partition"], resources("b")["slurm_account"]) == ("p,q", "me")
+
+
+def locus(**kw):
+    row = dict(sample="s", target="target1", chrom="chr1", call="both_edges", left_edge="2000",
+               right_edge="2501", replaced_start=2001, replaced_end=2500, replaced_bp=500,
+               donor_orientation="+", contigs="c", note="ok")
+    return dict(row, **kw)
+
+
+def summary_rows(on=1, off=0, lost=0):
+    counts = dict(on_target=on, off_target=off, unplaced=lost)
+    return [dict(sample="s", category=k, insertions=v, contigs=v, locations="NA", contig_names="NA")
+            for k, v in counts.items()]
+
+
+def test_conclusion_states_what_was_found():
+    head, points, flag = conclude("s", [locus()], summary_rows(), [], [], [])
+    assert head == "s: donor insertion confirmed at 1 target of 1, both edges placed."
+    assert "the donor replaced chr1:2,001-2,500 (500 bp of the reference is gone)" in points[0]
+    assert "No off-target insertion" in points[1]
+    assert not flag
+
+
+def test_conclusion_flags_an_insertion_pieced_together():
+    """Like KV297 and KV285: each edge comes from a different contig, so it is not spanned."""
+    note = "edges are on different contigs, so the insertion is inferred, not spanned"
+    head, points, flag = conclude("s", [locus(replaced_bp=-2, donor_orientation="-", note=note)],
+                                  summary_rows(), [], [], [])
+    assert head == "s: donor insertion found at 1 target of 1, both edges placed."
+    assert "edges overlap by 2 bp" in points[0] and "reverse orientation" in points[0]
+    assert "Confirm the junctions by PCR" in points[-1]
+    assert flag
+
+
+def test_conclusion_without_an_insertion():
+    head, points, flag = conclude("s", [locus(call="not_found", left_edge="NA", right_edge="NA")],
+                                  summary_rows(on=0), [], [], [])
+    assert head == "s: no donor insertion found."
+    assert "not proof" in points[0]
+    assert not flag
+
+
+def test_conclusion_reports_off_target_and_extra_copies():
+    off = [dict(offtarget="offtarget1", contig="c2", chrom="chr2", start="7000", end="7100", note="ok")]
+    lost = [dict(contig="c3", donor_junctions="head_to_tail:3627>6")]
+    head, points, flag = conclude("s", [locus(call="not_found")], summary_rows(on=0, off=1, lost=1),
+                                 off, lost, [])
+    assert head == "s: the donor went into the genome away from every target."
+    assert "Off-target insertion offtarget1 at chr2:7,000-7,100, on contig c2" in points[1]
+    assert "1 donor insertion on 1 contig carry no genome sequence" in points[2]
+    assert "head_to_tail:3627>6" in points[2] and flag
+
+
+def test_page_is_self_contained_html_and_escapes_its_input():
+    targets = [dict(target="target1", chrom="chr1", start="1", end="5000", guides="g1<&>")]
+    tables = [("Targets", "One row per target.", [locus()])]
+    text = page("s", [locus()], summary_rows(), [], [], [], targets, tables, "/nowhere", 1.0)
+    assert text.startswith("<!DOCTYPE html>") and text.rstrip().endswith("</html>")
+    assert "g1<&>" not in text and "g1&lt;&amp;&gt;" in text
+    assert "<style>" in text and "<script" not in text      # no network and no code
+    assert "No plots were made." in text
+
+
+def test_table_html_keeps_every_row_and_column():
+    rows = [dict(a="1", b="x"), dict(a="2", b="y")]
+    assert table_html(rows).count("<tr>") == 3 and "<th>a</th><th>b</th>" in table_html(rows)
+    assert table_html([]) == '<p class="note">None.</p>'
+    many = [dict(a=str(i)) for i in range(5)]
+    assert "2 further row(s) are in the TSV file." in table_html(many, limit=3)

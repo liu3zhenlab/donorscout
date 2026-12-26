@@ -22,8 +22,8 @@ def add_arguments(p):
                    help="reference bp drawn on each side of an off-target site (1000)")
     p.add_argument("--identity", type=int, default=90)
     p.add_argument("--match", type=int, default=50)
-    p.add_argument("--zoom-flank", type=int, default=2000,
-                   help="contig bp kept beside the donor in the extra zoomed plot; 0 for no such plot (2000)")
+    p.add_argument("--zoom-flank", type=int, default=0,
+                   help="contig bp kept beside the donor in an extra zoomed plot; 0 for no such plot (0)")
 
 
 def main(a):

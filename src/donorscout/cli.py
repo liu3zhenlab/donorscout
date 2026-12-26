@@ -10,7 +10,7 @@ from pathlib import Path
 
 import yaml
 
-from donorscout import __version__, assemble, blast, check, guides, insertions, plot, trim
+from donorscout import __version__, assemble, blast, check, guides, insertions, plot, report, trim
 from donorscout.common import DonorscoutError
 
 PKG = Path(str(files("donorscout")))
@@ -25,6 +25,7 @@ STEPS = [       # command, help, arguments, function
     ("guides", "map guide RNAs and define the target regions", guides.add_arguments, guides.main),
     ("insertions", "place the insertions and call each target", insertions.add_arguments, insertions.main),
     ("plot", "draw the homostack plots", plot.add_arguments, plot.main),
+    ("report", "write the HTML report for a sample", report.add_arguments, report.main),
 ]
 INPUTS = ("ref", "donor", "grna", "r1", "r2", "prefix")
 

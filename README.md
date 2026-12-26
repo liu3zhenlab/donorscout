@@ -9,6 +9,7 @@ Finds CRISPR donor-DNA insertions from Illumina paired-end reads.
 | 3 | `db`, `shared`, `contigs` | BLASTs contigs to the donor, then donor contigs to the reference |
 | 4 | `guides` | Finds the guide RNA sites and the target region |
 | 5 | `insertions`, `plot` | Places the insertions, calls each target, and draws homostack plots |
+| 6 | `report` | Writes one HTML page per sample: the conclusion, the tables and the plots |
 
 `donorscout run` does all of this and resumes where it stopped. Each step can also be used alone; see
 `donorscout STEP --help`.
@@ -59,19 +60,25 @@ still running there, then use `donorscout run my_results --unlock`.
 
 | File | Content |
 |---|---|
-| `05_summary/S1.summary.tsv` | How many insertions are on target, off target and unplaced. Start here |
+| `07_report/S1.report.html` | The conclusion, the tables and the plots on one page. **Start here** |
+| `05_summary/S1.summary.tsv` | How many insertions are on target, off target and unplaced |
 | `05_summary/S1.loci.tsv` | One row per target: the insertion call |
 | `05_summary/S1.offtargets.tsv` | One row per insertion joined to the genome away from every target |
 | `05_summary/S1.unplaced.tsv` | Insertions on contigs that hold donor sequence but no genome sequence |
 | `05_summary/S1.unmatched.fasta` | Parts of donor contigs that match neither donor nor reference |
 | `05_summary/S1.donor_contigs.tsv` | One row per donor insertion on a contig |
 | `06_plot/S1/S1.target1.pdf` | Reference target (guides in orange), whole contig and donor, stacked |
-| `06_plot/S1/S1.target1.zoom.pdf` | The same, with contigs cut to the donor and `zoom_flank` bp beside it |
 | `06_plot/S1/S1.offtarget1.pdf` | The same for an off-target site, with no guide marks and `flank` bp of genome |
 | `04_grna/targets.tsv`, `guide_sites.tsv` | Target regions; every guide hit, including partial ones |
 | `03_blast/donor_shared_with_ref.tsv` | Donor parts also found in the reference; ignored as evidence |
 | `02_assembly/S1.fasta` | Contigs |
 | `logs/` | One log per step |
+
+The HTML report is one self-contained file: the plots are embedded in it, so it can be mailed or archived on
+its own. It names the conclusion for each target, says what the off-target and unplaced counts mean, and
+highlights the box when something needs a second look, such as an insertion whose two edges come from
+different contigs. Set `zoom_flank` in `config.yaml` to add a zoomed plot (`06_plot/S1/S1.target1.zoom.pdf`,
+contigs cut to the donor with that many bp beside it); it is off by default.
 
 `call` in the loci table:
 
@@ -118,7 +125,7 @@ pytest                          # everything
 ## Code
 
 `src/donorscout/` has one module per step (`trim.py`, `assemble.py`, `blast.py`, `guides.py`, `insertions.py`,
-`plot.py`), helpers in `common.py`, the program check in `check.py` and the command line in `cli.py`.
+`plot.py`, `report.py`), helpers in `common.py`, the program check in `check.py` and the command line in `cli.py`.
 `workflow/Snakefile` only connects the steps. `homotools/` holds an unchanged copy of homostack from
 [Homotools](https://github.com/liu3zhenlab/homotools).
 
