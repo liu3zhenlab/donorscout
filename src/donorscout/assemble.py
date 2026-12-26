@@ -11,7 +11,7 @@ def add_arguments(p):
     p.add_argument("--r2", required=True, help="trimmed read 2")
     p.add_argument("--out", required=True, metavar="FASTA", help="contigs")
     p.add_argument("--threads", type=int, default=16)
-    p.add_argument("--memory", type=int, default=128, help="memory available, in GB (128)")
+    p.add_argument("--memory", type=int, default=64, help="memory available, in GB (64)")
 
 
 def main(a):

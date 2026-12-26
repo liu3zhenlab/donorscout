@@ -33,9 +33,12 @@ donorscout looks for programs in its own environment first and then on `PATH`. W
 
 ```bash
 donorscout run my_results --slurm \
-  --ref ref.fasta --donor donor.fasta --grna gRNA.fasta \
-  --r1 S1_1.fq.gz --r2 S1_2.fq.gz --prefix S1 \
-  --threads 16 --memory 128
+  --ref ref.fasta \
+  --donor donor.fasta \
+  --grna gRNA.fasta \
+  --r1 S1_1.fq.gz --r2 S1_2.fq.gz \
+  --prefix S1 \
+  --threads 16 --memory 64
 ```
 
 `my_results` is the folder donorscout creates for this run's settings and results; choose any name. `S1` is the
@@ -118,3 +121,10 @@ pytest                          # everything
 `plot.py`), helpers in `common.py`, the program check in `check.py` and the command line in `cli.py`.
 `workflow/Snakefile` only connects the steps. `homotools/` holds an unchanged copy of homostack from
 [Homotools](https://github.com/liu3zhenlab/homotools).
+
+## Bug report
+The package was co-developed with Claude Code. Please report any bugs or suggestion on Github or by email to Sanzhen Liu (liu3zhen@ksu.edu).
+
+## License
+The package is distributed under MIT licence.
+

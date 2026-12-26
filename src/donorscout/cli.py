@@ -39,7 +39,7 @@ def add_inputs(p):
     g.add_argument("--prefix", help="sample name, used in output file names")
     g = p.add_argument_group("settings written to a new run folder")
     g.add_argument("--threads", type=int, help="threads for the assembly (16)")
-    g.add_argument("--memory", type=int, help="memory for the assembly, in GB (128)")
+    g.add_argument("--memory", type=int, help="memory for the assembly, in GB (64)")
     g.add_argument("--partition", help="SLURM partition(s), comma-separated (the default partition)")
     g.add_argument("--account", help="SLURM account (your default account)")
 
@@ -78,7 +78,7 @@ def init(a):
     s = settings(a)
     values = {
         "REFERENCE": s[("reference",)], "DONOR": s[("donor",)], "GRNA": s[("grna",)],
-        "THREADS": s.get(("assemble", "threads"), 16), "MEM_MB": s.get(("assemble", "mem_mb"), 128 * 1024),
+        "THREADS": s.get(("assemble", "threads"), 16), "MEM_MB": s.get(("assemble", "mem_mb"), 64 * 1024),
         "TRIM_THREADS": min(8, s.get(("assemble", "threads"), 16)),
     }
     text = (PKG / "template/config.yaml").read_text()
